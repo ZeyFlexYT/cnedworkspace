@@ -148,7 +148,8 @@ function finishClose() {
   clearTimeout(closeFallbackTimer);
   allowClose = true;
   if (installAfterClose && updater) {
-    updater.quitAndInstall(false, true);
+    // Silent install, then reopen the app: no installer wizard to click through.
+    updater.quitAndInstall(true, true);
   } else if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.close();
   }

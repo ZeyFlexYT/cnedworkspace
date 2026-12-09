@@ -1,7 +1,7 @@
 {
   "name": "cned-study-workspace",
   "productName": "Study Workspace for CNED",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "A modern desktop PDF workspace built for CNED students",
   "author": "ZeyFlexYT",
   "license": "UNLICENSED",
@@ -13,8 +13,8 @@
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "build": "electron-builder --win --publish never",
-    "release": "electron-builder --win --publish always"
+    "build": "node scripts/build.js --win --publish never",
+    "release": "node scripts/build.js --win --publish always"
   },
   "dependencies": {
     "electron-updater": "^6.8.11",
@@ -23,12 +23,15 @@
   },
   "devDependencies": {
     "electron": "^33.2.0",
-    "electron-builder": "^25.1.8"
+    "electron-builder": "^26.18.0"
   },
   "build": {
     "appId": "io.github.zeyflexyt.cnedworkspace",
     "productName": "Study Workspace for CNED",
     "copyright": "Made by ZeyFlexYT",
+    "toolsets": {
+      "nsis": "1.2.1"
+    },
     "directories": {
       "output": "dist",
       "buildResources": "build"
