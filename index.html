@@ -19,9 +19,6 @@
         <img class="brand-icon" src="build/icon.png" alt="" />
         <span>Study Workspace</span>
       </div>
-      <button id="btn-home" class="icon-btn" title="Home: your subjects (Ctrl+H)">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg>
-      </button>
     </div>
 
     <!-- Each [data-tb] item can be reordered or hidden in Settings -->
@@ -196,12 +193,6 @@
 
     <!-- PDF Panes Container -->
     <main class="panes-container">
-      <!-- Home screen: subjects, new PDFs, Continue (home.js) -->
-      <div id="home" class="home hidden">
-        <div id="home-main" class="home-main"></div>
-        <div id="home-subject" class="home-subject hidden"></div>
-      </div>
-
       <section id="pane-left" class="pane active-pane" data-pane="left">
         <div class="tabs-bar" id="tabs-left"></div>
         <div class="viewer-area" id="viewer-left">
@@ -386,7 +377,7 @@
   <script src="dnd.js"></script>
   <script src="search.js"></script>
   <script src="settings.js"></script>
+  <script src="subjects.js"></script>
   <script src="welcome.js"></script>
-  <script src="home.js"></script>
 </body>
 </html>

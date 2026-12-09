@@ -89,7 +89,6 @@ function scanFolderTree(dirPath, depth = 0) {
         name: entry.name,
         path: fullPath,
         mtimeMs: stat ? stat.mtimeMs : 0, // used to know when the search index is stale
-        birthtimeMs: stat ? (stat.birthtimeMs || stat.mtimeMs) : 0, // ≈ download date: "new" PDFs on the home screen
         size: stat ? stat.size : 0
       });
     }
@@ -594,8 +593,7 @@ ipcMain.handle('save-text-index', async (_, index) => {
   }
 });
 
-// Study activity for the home screen:
-// { since, files: { [path]: { opened, done } }, subjects: { [folderName]: { color, mode } } }
+// Subject colours chosen by the user: { subjects: { [folderName]: '#rrggbb' } }
 const studyPath = path.join(app.getPath('userData'), 'study.json');
 
 ipcMain.handle('load-study', async () => {
