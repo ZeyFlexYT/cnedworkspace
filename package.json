@@ -1,0 +1,85 @@
+{
+  "name": "cned-study-workspace",
+  "productName": "Study Workspace for CNED",
+  "version": "1.0.0",
+  "description": "A modern desktop PDF workspace built for CNED students",
+  "author": "ZeyFlexYT",
+  "license": "UNLICENSED",
+  "homepage": "https://github.com/ZeyFlexYT/cnedworkspace",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ZeyFlexYT/cnedworkspace.git"
+  },
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "build": "electron-builder --win --publish never",
+    "release": "electron-builder --win --publish always"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11",
+    "pdf-lib": "^1.17.1",
+    "pdfjs-dist": "3.11.174"
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "io.github.zeyflexyt.cnedworkspace",
+    "productName": "Study Workspace for CNED",
+    "copyright": "Made by ZeyFlexYT",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "index.html",
+      "styles.css",
+      "renderer.js",
+      "ui.js",
+      "dnd.js",
+      "search.js",
+      "settings.js",
+      "welcome.js",
+      "build/icon.png",
+      "package.json",
+      "node_modules/**/*",
+      "!node_modules/pdfjs-dist/{legacy,web,types,image_decoders,lib}/**",
+      "!node_modules/pdfjs-dist/build/{pdf.js,pdf.worker.js,pdf.sandbox.js,pdf.sandbox.min.js,pdf.worker.entry.js}",
+      "!node_modules/pdf-lib/{src,es,dist}/**",
+      "!**/*.{map,ts,md,markdown}",
+      "!**/{test,tests,__tests__,example,examples,docs}/**"
+    ],
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "icon": "build/icon.ico",
+      "artifactName": "Study-Workspace-Setup-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowElevation": true,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Study Workspace",
+      "uninstallDisplayName": "Study Workspace for CNED",
+      "deleteAppDataOnUninstall": false,
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico"
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "ZeyFlexYT",
+        "repo": "cnedworkspace",
+        "releaseType": "draft"
+      }
+    ]
+  }
+}
