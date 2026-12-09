@@ -165,6 +165,9 @@ function updateZoomLabel() {
 
 // Called whenever the active tab (or active pane) changes.
 function afterActiveTabChange(paneKey) {
+  const active = getActiveTab(paneKey);
+  if (active) noteStudied(active.filePath); // home.js
+  else if (openTabsCount() === 0) showHome(); // last PDF closed: back to the subjects
   highlightActiveSidebarFile();
   updateZoomLabel();
   updatePagePill(paneKey);
@@ -182,6 +185,10 @@ async function loadFolder(folderPath) {
   folderNameEl.title = folderPath;
   state.treeData = await window.cnedAPI.readFolderTree(folderPath);
   renderTree();
+  if (homeVisible) {
+    if (homeSubjectName) renderSubjectView();
+    renderHome(false);
+  }
 }
 
 function filterTreeNodes(nodes, query) {
@@ -227,6 +234,13 @@ function buildTreeDom(nodes, parentEl) {
         <span class="label"></span>
       `;
       row.querySelector('.label').textContent = node.name;
+      if (parentEl === folderTreeEl || parentEl instanceof DocumentFragment) {
+        // Top-level folder = a subject: show its colour
+        const dot = document.createElement('span');
+        dot.className = 'subject-dot';
+        dot.style.background = subjectColor(node.name); // home.js
+        row.insertBefore(dot, row.querySelector('.label'));
+      }
 
       // Outer element animates its height (grid 0fr <-> 1fr), inner one clips the content.
       const childrenWrap = document.createElement('div');
@@ -258,7 +272,7 @@ function buildTreeDom(nodes, parentEl) {
       parentEl.appendChild(childrenWrap);
     } else {
       const row = document.createElement('div');
-      row.className = 'tree-item file-item';
+      row.className = `tree-item file-item${isNewPath(node) ? ' is-new' : ''}`; // home.js
       row.dataset.path = node.path;
       row.title = node.name;
       row.innerHTML = `
@@ -480,6 +494,7 @@ folderTreeEl.addEventListener('contextmenu', async (e) => {
 // insertIndex (optional): where to put the tab in the tab bar (used by drag & drop).
 async function openPdfInPane(filePath, paneKey, inNewTab, insertIndex = null) {
   const pane = state.panes[paneKey];
+  hideHome();
   if (paneKey === 'right' && !state.splitMode) toggleSplitScreen(true);
 
   // Switch if already open in this pane (and move it if it was dropped somewhere)
@@ -558,6 +573,10 @@ function createTabEl(paneKey, tab) {
   dot.title = 'Unsaved highlights (Ctrl+S to save)';
   el.appendChild(dot);
 
+  const subjectDot = document.createElement('span');
+  subjectDot.className = 'tab-subject';
+  el.appendChild(subjectDot);
+
   const title = document.createElement('span');
   title.className = 'tab-title';
   el.appendChild(title);
@@ -611,6 +630,10 @@ function renderPaneTabs(paneKey) {
     el.classList.toggle('dirty', tab.highlights.length > 0);
     el.title = tab.filePath;
     el.querySelector('.tab-title').textContent = tab.title;
+    const subjColor = subjectColorForPath(tab.filePath); // home.js
+    el.classList.toggle('has-subject', !!subjColor);
+    el.querySelector('.tab-subject').style.display = subjColor ? '' : 'none';
+    if (subjColor) el.style.setProperty('--c', subjColor);
     // Insert in order (only moves nodes that are out of place)
     const wanted = prev ? prev.nextSibling : bar.firstChild;
     if (wanted !== el) bar.insertBefore(el, wanted);
@@ -2075,8 +2098,19 @@ window.addEventListener('keydown', (e) => {
   const key = e.key.toLowerCase();
   const typing = isTypingTarget(e.target);
 
+  // Home screen: Esc goes back from a subject to the cards, then to the open PDFs
+  if (e.key === 'Escape' && homeVisible && !typing && !openMenuState) {
+    e.preventDefault();
+    if (homeSubjectName) closeSubjectView();
+    else if (openTabsCount()) hideHome();
+    return;
+  }
+
   if (e.ctrlKey && !e.altKey) {
-    if (key === 's') {
+    if (key === 'h') {
+      e.preventDefault();
+      toggleHome();
+    } else if (key === 's') {
       e.preventDefault();
       saveTabHighlights(getActiveTab(), state.activePane);
     } else if (key === 'z') {
@@ -2192,7 +2226,9 @@ window.addEventListener('DOMContentLoaded', async function init() {
     startWelcome();
     return;
   }
+  await loadStudy();                        // home.js: opened / done / new PDFs
   await loadFolder(initial.rootFolder);
+  showHome(true);
   // Enable transitions only after the first layout, so nothing animates on startup.
   requestAnimationFrame(() => document.body.classList.add('ready'));
   if (initial.whatsNew) setTimeout(() => showWhatsNew(initial.whatsNew), 600);

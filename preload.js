@@ -17,6 +17,9 @@ contextBridge.exposeInMainWorld('cnedAPI', {
   openExternal: (url) => ipcRenderer.invoke('open-external', url),
   loadTextIndex: () => ipcRenderer.invoke('load-text-index'),
   saveTextIndex: (index) => ipcRenderer.invoke('save-text-index', index),
+  // Home screen activity
+  loadStudy: () => ipcRenderer.invoke('load-study'),
+  saveStudy: (data) => ipcRenderer.invoke('save-study', data),
   // First-run welcome
   findCnedFolders: () => ipcRenderer.invoke('find-cned-folders'),
   setRootFolder: (folderPath) => ipcRenderer.invoke('set-root-folder', folderPath),

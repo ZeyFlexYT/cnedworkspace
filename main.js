@@ -89,6 +89,7 @@ function scanFolderTree(dirPath, depth = 0) {
         name: entry.name,
         path: fullPath,
         mtimeMs: stat ? stat.mtimeMs : 0, // used to know when the search index is stale
+        birthtimeMs: stat ? (stat.birthtimeMs || stat.mtimeMs) : 0, // ≈ download date: "new" PDFs on the home screen
         size: stat ? stat.size : 0
       });
     }
@@ -589,6 +590,28 @@ ipcMain.handle('save-text-index', async (_, index) => {
     return true;
   } catch (err) {
     console.error('Failed to save text index:', err);
+    return false;
+  }
+});
+
+// Study activity for the home screen:
+// { since, files: { [path]: { opened, done } }, subjects: { [folderName]: { color, mode } } }
+const studyPath = path.join(app.getPath('userData'), 'study.json');
+
+ipcMain.handle('load-study', async () => {
+  try {
+    return JSON.parse((await fs.promises.readFile(studyPath, 'utf-8')).replace(/^﻿/, ''));
+  } catch {
+    return null;
+  }
+});
+
+ipcMain.handle('save-study', async (_, data) => {
+  try {
+    await writeAtomically(studyPath, JSON.stringify(data));
+    return true;
+  } catch (err) {
+    console.error('Failed to save study data:', err);
     return false;
   }
 });

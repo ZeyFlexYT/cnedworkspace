@@ -97,7 +97,9 @@ async function finishWelcome(withTour) {
   await window.cnedAPI.setRootFolder(welcomeFolder);
   window.cnedAPI.setPref('welcomeDone', true);
   await closeModal(welcomeEl);
+  await loadStudy();
   await loadFolder(welcomeFolder);
+  showHome();
   // Prepare "search in all PDFs" quietly in the background
   setTimeout(() => indexAllInBackground(), 1500);
   if (withTour) setTimeout(startTour, 350);
