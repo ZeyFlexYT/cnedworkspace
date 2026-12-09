@@ -71,6 +71,17 @@ body {
   -webkit-app-region: no-drag;
 }
 
+/* The whole top bar moves the window: only the controls themselves are clickable */
+.topbar .topbar-left,
+.topbar .topbar-center {
+  -webkit-app-region: drag;
+}
+.topbar button,
+.topbar input,
+.topbar .zoom-label {
+  -webkit-app-region: no-drag;
+}
+
 .topbar-left, .topbar-center, .tool-group {
   display: flex;
   align-items: center;
@@ -1804,3 +1815,161 @@ body.dragging, body.dragging * { cursor: grabbing; }
 .tab.dirty .tab-subject { display: none; }
 .tab.has-subject.active { box-shadow: inset 0 -2px 0 var(--c); }
 .subject-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; margin-left: 2px; }
+/* ---------------------------------------------------------------------------
+   Highlight popup (hltoolbar.js): colours next to the selection / a clicked highlight
+   --------------------------------------------------------------------------- */
+.hl-pop {
+  position: fixed;
+  z-index: 600;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 5px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
+  user-select: none;
+}
+.hl-pop.anim-in { animation: hl-pop-in 0.18s cubic-bezier(0.2, 1.3, 0.4, 1); }
+.hl-pop.below.anim-in { animation-name: hl-pop-in-below; }
+@keyframes hl-pop-in { from { opacity: 0; transform: translateY(6px) scale(0.92); } to { opacity: 1; transform: none; } }
+@keyframes hl-pop-in-below { from { opacity: 0; transform: translateY(-6px) scale(0.92); } to { opacity: 1; transform: none; } }
+.hl-pop-row { display: flex; align-items: center; gap: 2px; }
+.hl-pop-colors { display: flex; align-items: center; gap: 7px; padding: 0 7px; }
+.hl-pop-swatch {
+  width: 20px; height: 20px; border-radius: 50%;
+  border: none; background: var(--swatch); cursor: pointer;
+  transition: transform 0.12s ease, box-shadow 0.12s ease;
+}
+.hl-pop-swatch:hover { transform: scale(1.15); }
+.hl-pop-swatch.active { box-shadow: 0 0 0 2px var(--bg-surface), 0 0 0 4px var(--swatch); }
+.hl-pop-sep { width: 1px; height: 20px; background: var(--border); margin: 0 4px; }
+.hl-pop-btn {
+  display: inline-flex; align-items: center; gap: 5px;
+  height: 28px; padding: 0 9px; border-radius: 8px;
+  background: transparent; border: none; color: var(--text-secondary);
+  font: inherit; font-size: 12.5px; font-weight: 500; cursor: pointer;
+}
+.hl-pop-btn svg { width: 15px; height: 15px; flex-shrink: 0; }
+.hl-pop-btn:hover { background: var(--bg-hover); color: var(--text-primary); }
+.hl-pop-btn.danger:hover { color: var(--danger); }
+.hl-pop-btn.has-note { color: var(--accent); }
+.hl-pop-note { display: flex; flex-direction: column; gap: 6px; padding: 0 2px 2px; }
+.hl-pop-note textarea {
+  width: 300px; max-width: calc(100vw - 40px); min-height: 70px; resize: vertical;
+  background: var(--bg-app); color: var(--text-primary);
+  border: 1px solid var(--border); border-radius: 8px;
+  padding: 8px 10px; font: inherit; font-size: 13px; line-height: 1.45; outline: none;
+  user-select: text;
+}
+.hl-pop-note textarea:focus { border-color: var(--accent); }
+.hl-pop-note-actions { display: flex; justify-content: flex-end; gap: 6px; }
+
+/* Note icons on the pages */
+.note-layer { position: absolute; inset: 0; z-index: 3; pointer-events: none; }
+.note-badge {
+  position: absolute; width: 18px; height: 18px; padding: 3px;
+  display: flex; align-items: center; justify-content: center;
+  border-radius: 50% 50% 50% 3px; border: none;
+  background: #f59e0b; color: #fff; cursor: pointer; pointer-events: auto;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+  transition: transform 0.12s ease;
+}
+.note-badge svg { width: 11px; height: 11px; }
+.note-badge:hover { transform: scale(1.2); }
+.note-badge.pending { outline: 2px dashed rgba(245, 158, 11, 0.7); outline-offset: 1px; }
+body.night-pages .note-badge { filter: none; }
+
+/* ---------------------------------------------------------------------------
+   Bookmarks (bookmarks.js)
+   --------------------------------------------------------------------------- */
+.view-btn.view-btn-icon { flex: 0 0 30px; display: inline-flex; align-items: center; justify-content: center; }
+.view-btn-icon svg { width: 14px; height: 14px; }
+.page-pill .bm-star.on { color: #f59e0b; }
+.page-pill .bm-star.on svg { fill: #f59e0b; }
+.pdf-page-wrapper.bookmarked::after {
+  content: ""; position: absolute; top: 0; right: 18px; z-index: 4; pointer-events: none;
+  width: 16px; height: 26px; background: #f59e0b;
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 72%, 0 100%);
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.3);
+}
+.thumb.bookmarked .thumb-num::before { content: "★ "; color: #f59e0b; }
+.bookmarks { flex: 1; overflow-y: auto; padding: 6px 8px 16px; }
+.bm-group { margin-bottom: 10px; }
+.bm-file {
+  display: flex; align-items: center; gap: 7px; padding: 6px 6px 4px;
+  font-size: 12px; font-weight: 600; color: var(--text-primary);
+}
+.bm-group.current .bm-file { color: var(--accent); }
+.bm-file-name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bm-count { font-size: 11px; font-weight: 500; color: var(--text-muted); }
+.bm-row {
+  display: flex; align-items: center; gap: 8px;
+  padding: 5px 6px 5px 21px; border-radius: 6px; cursor: pointer;
+  font-size: 12.5px; color: var(--text-secondary);
+}
+.bm-row:hover { background: var(--bg-hover); color: var(--text-primary); }
+.bm-page { flex-shrink: 0; font-variant-numeric: tabular-nums; color: #f59e0b; font-weight: 600; min-width: 38px; }
+.bm-text { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bm-remove {
+  flex-shrink: 0; width: 20px; height: 20px; border-radius: 5px; border: none;
+  background: transparent; color: var(--text-muted); font-size: 15px; line-height: 1;
+  cursor: pointer; opacity: 0;
+}
+.bm-row:hover .bm-remove { opacity: 1; }
+.bm-remove:hover { background: var(--bg-surface); color: var(--danger); }
+
+/* ---------------------------------------------------------------------------
+   Command palette (palette.js)
+   --------------------------------------------------------------------------- */
+.palette-backdrop { align-items: flex-start; padding-top: 12vh; background: rgba(0, 0, 0, 0.35); }
+.modal.palette { width: min(620px, calc(100vw - 40px)); padding: 0; overflow: hidden; user-select: none; }
+.palette-input { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--border); }
+.palette-input svg { width: 17px; height: 17px; color: var(--text-muted); flex-shrink: 0; }
+.palette-input input {
+  flex: 1; background: transparent; border: none; outline: none;
+  color: var(--text-primary); font: inherit; font-size: 15px;
+}
+.palette kbd {
+  font: inherit; font-size: 10.5px; color: var(--text-muted);
+  border: 1px solid var(--border); border-radius: 4px; padding: 1px 5px; margin-right: 3px;
+  background: var(--bg-app);
+}
+.palette-list { max-height: min(420px, 55vh); overflow-y: auto; padding: 6px; }
+.palette-group {
+  font-size: 10.5px; font-weight: 600; letter-spacing: 0.6px; text-transform: uppercase;
+  color: var(--text-muted); padding: 8px 10px 4px;
+}
+.palette-item {
+  display: flex; align-items: center; gap: 10px;
+  padding: 7px 10px; border-radius: 8px; cursor: pointer;
+}
+.palette-item.active { background: var(--accent-soft); }
+.pi-icon { width: 16px; height: 16px; color: var(--text-muted); flex-shrink: 0; display: flex; }
+.pi-icon svg { width: 16px; height: 16px; }
+.palette-item.active .pi-icon { color: var(--accent); }
+.pi-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.pi-label {
+  display: flex; align-items: center; gap: 7px;
+  font-size: 13.5px; color: var(--text-primary);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.pi-sub { font-size: 11.5px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pi-sub:empty { display: none; }
+.pi-hint { flex-shrink: 0; font-size: 11.5px; color: var(--text-muted); display: flex; align-items: center; gap: 6px; }
+.pi-swatch { width: 12px; height: 12px; border-radius: 50%; }
+.palette-empty { padding: 22px; text-align: center; color: var(--text-muted); font-size: 13px; }
+.palette-foot {
+  display: flex; gap: 14px; flex-wrap: wrap; padding: 8px 14px;
+  border-top: 1px solid var(--border); font-size: 11px; color: var(--text-muted);
+}
+/* Hidden folders (right-click a folder → Hide this folder) */
+.tree-item.is-hidden-folder { opacity: 0.45; }
+.tree-item.is-hidden-folder .label { font-style: italic; }
+.tree-hidden-toggle {
+  display: block; width: calc(100% - 16px); margin: 10px 8px 6px; padding: 6px 8px;
+  border: 1px dashed var(--border); border-radius: 7px; background: transparent;
+  color: var(--text-muted); font: inherit; font-size: 12px; cursor: pointer; text-align: center;
+}
+.tree-hidden-toggle:hover { color: var(--text-primary); border-color: var(--text-muted); }

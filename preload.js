@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld('cnedAPI', {
   showInFolder: (targetPath) => ipcRenderer.invoke('show-in-folder', targetPath),
   copyText: (text) => ipcRenderer.invoke('copy-text', text),
   removeHighlight: (payload) => ipcRenderer.invoke('remove-highlight', payload),
+  updateHighlight: (payload) => ipcRenderer.invoke('update-highlight', payload),
   setPref: (key, value) => ipcRenderer.invoke('set-pref', key, value),
   setLinks: (links) => ipcRenderer.invoke('set-links', links),
   openExternal: (url) => ipcRenderer.invoke('open-external', url),

@@ -1,8 +1,8 @@
 {
   "name": "cned-study-workspace",
-  "productName": "Study Workspace for CNED",
-  "version": "1.1.1",
-  "description": "A modern desktop PDF workspace built for CNED students",
+  "productName": "Bedrock",
+  "version": "1.2.0",
+  "description": "Bedrock: a desktop PDF workspace for CNED students",
   "author": "ZeyFlexYT",
   "license": "UNLICENSED",
   "homepage": "https://github.com/ZeyFlexYT/cnedworkspace",
@@ -27,7 +27,7 @@
   },
   "build": {
     "appId": "io.github.zeyflexyt.cnedworkspace",
-    "productName": "Study Workspace for CNED",
+    "productName": "Bedrock",
     "copyright": "Made by ZeyFlexYT",
     "toolsets": {
       "nsis": "1.2.1"
@@ -47,6 +47,9 @@
       "search.js",
       "settings.js",
       "welcome.js",
+      "palette.js",
+      "bookmarks.js",
+      "hltoolbar.js",
       "subjects.js",
       "build/icon.png",
       "package.json",
@@ -62,7 +65,7 @@
         "nsis"
       ],
       "icon": "build/icon.ico",
-      "artifactName": "Study-Workspace-Setup-${version}.${ext}"
+      "artifactName": "Bedrock-Setup-${version}.${ext}"
     },
     "nsis": {
       "oneClick": false,
@@ -71,8 +74,8 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "Study Workspace",
-      "uninstallDisplayName": "Study Workspace for CNED",
+      "shortcutName": "Bedrock",
+      "uninstallDisplayName": "Bedrock",
       "deleteAppDataOnUninstall": false,
       "installerIcon": "build/icon.ico",
       "uninstallerIcon": "build/icon.ico"

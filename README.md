@@ -1,4 +1,4 @@
-# Study Workspace for CNED
+# Bedrock
 
 A desktop app for reading and studying CNED course PDFs: tabs, split screen, highlights saved into the PDF, search in every PDF, night mode, and more.
 
@@ -6,7 +6,7 @@ A desktop app for reading and studying CNED course PDFs: tabs, split screen, hig
 
 ## Install
 
-1. Download `Study-Workspace-Setup-x.y.z.exe` from the [latest release](https://github.com/ZeyFlexYT/cnedworkspace/releases/latest).
+1. Download `Bedrock-Setup-x.y.z.exe` from the [latest release](https://github.com/ZeyFlexYT/cnedworkspace/releases/latest).
 2. Run it. Windows may show **"Windows protected your PC"** because the app isn't signed: click **More info → Run anyway**.
 3. On first launch, pick your CNED folder.
 

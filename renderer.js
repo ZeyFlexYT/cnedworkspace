@@ -203,13 +203,31 @@ function filterTreeNodes(nodes, query) {
 
 function renderTree() {
   folderTreeEl.innerHTML = '';
-  const nodes = filterTreeNodes(state.treeData, state.searchQuery);
-  if (nodes.length === 0) {
-    folderTreeEl.innerHTML = `<div class="side-empty">No PDFs found</div>`;
-    return;
-  }
+  const hiddenCount = countHiddenFolders(state.treeData); // subjects.js
+  const base = state.showHiddenFolders ? state.treeData : withoutHiddenFolders(state.treeData);
+  const nodes = filterTreeNodes(base, state.searchQuery);
   const frag = document.createDocumentFragment();
-  buildTreeDom(nodes, frag);
+  if (nodes.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'side-empty';
+    empty.textContent = 'No PDFs found';
+    frag.appendChild(empty);
+  } else {
+    buildTreeDom(nodes, frag);
+  }
+  if (hiddenCount > 0) {
+    // "2 hidden folders · Show": lets you see them again (and unhide them with a right-click)
+    const foot = document.createElement('button');
+    foot.className = 'tree-hidden-toggle';
+    foot.textContent = state.showHiddenFolders
+      ? `Hide the ${hiddenCount} hidden folder${hiddenCount > 1 ? 's' : ''} again`
+      : `${hiddenCount} hidden folder${hiddenCount > 1 ? 's' : ''} · Show`;
+    foot.addEventListener('click', () => {
+      state.showHiddenFolders = !state.showHiddenFolders;
+      renderTree();
+    });
+    frag.appendChild(foot);
+  }
   folderTreeEl.appendChild(frag);
   highlightActiveSidebarFile();
 }
@@ -219,7 +237,7 @@ function buildTreeDom(nodes, parentEl) {
     if (node.type === 'folder') {
       const isExpanded = state.searchQuery.length > 0 || state.expandedFolders.has(node.path);
       const row = document.createElement('div');
-      row.className = `tree-item${isExpanded ? ' expanded' : ''}`;
+      row.className = `tree-item${isExpanded ? ' expanded' : ''}${isFolderHidden(node.path) ? ' is-hidden-folder' : ''}`;
       row.title = node.name;
       row.innerHTML = `
         <svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
@@ -420,11 +438,21 @@ async function showFolderContextMenu(node, toggleFolder) {
       { id: 'color-reset', label: 'Default colour', enabled: !!subjectColors[node.name] },
       { type: 'separator' }
     ] : []),
+    isFolderHidden(node.path)
+      ? { id: 'unhide', label: 'Show this folder again' }
+      : { id: 'hide', label: 'Hide this folder' },
+    { type: 'separator' },
     { id: 'reveal', label: 'Open in File Explorer' },
     { id: 'copy', label: 'Copy folder path' }
   ]);
   switch (choice) {
     case 'toggle': return toggleFolder();
+    case 'hide':
+      setFolderHidden(node.path, true); // subjects.js
+      return showToast(`"${node.name}" hidden: click "Show" at the bottom of the list to see it again`);
+    case 'unhide':
+      setFolderHidden(node.path, false);
+      return showToast(`"${node.name}" is visible again`);
     case 'color': return pickSubjectColor(node.name);
     case 'color-reset': return resetSubjectColor(node.name);
     case 'expand-all': {
@@ -771,6 +799,7 @@ async function renderActiveTabPdf(paneKey, opts = {}) {
     wrapper.style.width = `${viewport.width}px`;
     wrapper.style.height = `${viewport.height}px`;
     wrapper.style.setProperty('--scale-factor', String(viewport.scale));
+    wrapper.classList.toggle('bookmarked', isBookmarked(tab.filePath, pageNum - 1)); // bookmarks.js
 
     const hlLayer = document.createElement('div');
     hlLayer.className = 'highlight-layer';
@@ -835,7 +864,10 @@ function drawPage(info, session) {
     const renderTask = page.render({ canvasContext: ctx, viewport });
     session.tasks.add(renderTask);
     const canvasDone = renderTask.promise
-      .then(() => canvas.classList.add('shown')) // fades the page in
+      .then(() => {
+        canvas.classList.add('shown'); // fades the page in
+        if (!session.cancelled) drawSavedNoteBadges(info); // hltoolbar.js
+      })
       .catch(err => { if (err?.name !== 'RenderingCancelledException') console.error(err); })
       .finally(() => session.tasks.delete(renderTask));
 
@@ -914,6 +946,7 @@ function drawPendingHighlights(tab, info) {
       info.hlLayer.appendChild(box);
     }
   }
+  drawPendingNoteBadges(tab, info); // hltoolbar.js
 }
 
 function redrawHighlightsOnPage(tab, pageIndex) {
@@ -957,15 +990,16 @@ function mergeLineRects(rects) {
 }
 
 // Turn the current text selection into highlights (one per page, one box per line).
-function createHighlightFromSelection(paneKey) {
+// Returns the new highlights, or null when nothing was selected.
+function createHighlightFromSelection(paneKey, colorKey = state.activeColor) {
   const sel = window.getSelection();
-  if (!sel || sel.isCollapsed || sel.rangeCount === 0) return false;
+  if (!sel || sel.isCollapsed || sel.rangeCount === 0) return null;
   const range = sel.getRangeAt(0);
   const session = renderSessions[paneKey];
-  if (!session || !session.tab) return false;
+  if (!session || !session.tab) return null;
   const tab = session.tab;
-  const color = HIGHLIGHT_COLORS[state.activeColor];
-  let created = 0;
+  const color = HIGHLIGHT_COLORS[colorKey] || HIGHLIGHT_COLORS[state.activeColor];
+  const created = [];
 
   for (const info of session.pages) {
     if (!info.textReady || !range.intersectsNode(info.textLayer)) continue;
@@ -990,11 +1024,12 @@ function createHighlightFromSelection(paneKey) {
     });
     if (!rects.length) continue;
     const pdfRects = mergeLineRects(rects).map(r => viewportRectToPdf(info.viewport, r));
-    addPendingHighlight(paneKey, tab, { pageIndex: info.pageIndex, rects: pdfRects, color: color.rgb, css: color.css });
-    created++;
+    const hl = { pageIndex: info.pageIndex, rects: pdfRects, color: color.rgb, css: color.css };
+    addPendingHighlight(paneKey, tab, hl);
+    created.push(hl);
   }
-  if (created) sel.removeAllRanges();
-  return created > 0;
+  if (created.length) sel.removeAllRanges();
+  return created.length ? created : null;
 }
 
 // Box highlight: for scans, images, diagrams (anything without selectable text).
@@ -1097,7 +1132,7 @@ async function eraseAt(paneKey, info, e) {
     return;
   }
   const c = hit.color ? { r: hit.color[0] / 255, g: hit.color[1] / 255, b: hit.color[2] / 255 } : HIGHLIGHT_COLORS.yellow.rgb;
-  tab.undo.push({ kind: 'erase-saved', hl: { pageIndex: info.pageIndex, rects: annotRects(hit), color: c, css: rgbToCss(c) } });
+  tab.undo.push({ kind: 'erase-saved', hl: { pageIndex: info.pageIndex, rects: annotRects(hit), color: c, css: rgbToCss(c, settings.highlightOpacity), note: annotNote(hit) } });
   await refreshFileEverywhere(tab.filePath);
   showToast('Highlight removed from the PDF (Ctrl+Z to bring it back)');
 }
@@ -1106,8 +1141,19 @@ function undo() {
   const tab = getActiveTab();
   if (!tab || !tab.undo.length) return;
   const action = tab.undo.pop();
+  closeHlPopup(); // hltoolbar.js
+  if (action.kind === 'edit-saved') {
+    // colour or note changed on a highlight saved in the PDF: write the old values back
+    undoSavedEdit(tab, action); // hltoolbar.js
+    return;
+  }
   const { hl } = action;
-  if (action.kind === 'add') {
+  if (action.kind === 'recolor') {
+    hl.color = action.prev.color;
+    hl.css = action.prev.css;
+  } else if (action.kind === 'note') {
+    hl.note = action.prev;
+  } else if (action.kind === 'add') {
     const i = tab.highlights.indexOf(hl);
     if (i >= 0) tab.highlights.splice(i, 1);
   } else if (action.kind === 'erase-pending') {
@@ -1128,7 +1174,7 @@ async function saveTabHighlights(tab, paneKey) {
 
   const res = await window.cnedAPI.savePdfHighlights({
     filePath: tab.filePath,
-    highlights: tab.highlights.map(h => ({ pageIndex: h.pageIndex, rects: h.rects, color: h.color, opacity: settings.highlightOpacity }))
+    highlights: tab.highlights.map(h => ({ pageIndex: h.pageIndex, rects: h.rects, color: h.color, opacity: settings.highlightOpacity, note: h.note || '' }))
   });
 
   if (res.ok) {
@@ -1153,6 +1199,7 @@ function onViewerMouseDown(paneKey, e) {
   if (!wrapper || !session || !session.ready) return;
   const info = session.pages[Number(wrapper.dataset.page)];
   if (!info) return;
+  viewerDown = { paneKey, info, x: e.clientX, y: e.clientY };
 
   if (state.tool === 'eraser') {
     e.preventDefault();
@@ -1176,13 +1223,24 @@ function onViewerMouseDown(paneKey, e) {
   }
 }
 
-window.addEventListener('mouseup', () => {
+// Where the last left click in a viewer started (to tell a click from a drag)
+let viewerDown = null;
+
+window.addEventListener('mouseup', (e) => {
   document.querySelectorAll('.endOfContent.active').forEach(el => el.classList.remove('active'));
+  const down = viewerDown;
+  viewerDown = null;
+  let created = null;
   if (pendingTextHighlightPane) {
     const paneKey = pendingTextHighlightPane;
     pendingTextHighlightPane = null;
-    createHighlightFromSelection(paneKey);
+    created = createHighlightFromSelection(paneKey);
   }
+  if (!down || state.tool === 'eraser' || e.button !== 0) return;
+  // hltoolbar.js: colours next to the new highlight / the selection, or the popup of a clicked highlight
+  if (created) showHlPopupForPending(down.paneKey, created);
+  else if (Math.hypot(e.clientX - down.x, e.clientY - down.y) < 4) openHlPopupAt(down.paneKey, down.info, e);
+  else if (state.tool === 'select') showSelectionBar(down.paneKey);
 });
 
 // ---------------------------------------------------------------------------
@@ -1278,6 +1336,7 @@ function buildPaneOverlays(paneKey) {
     <button class="icon-btn small" data-act="prev" title="Previous page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg></button>
     <input class="page-input" type="text" inputmode="numeric" title="Type a page number and press Enter" />
     <span class="page-total">/ 0</span>
+    <button class="icon-btn small bm-star" data-act="bookmark" title="Bookmark this page (Ctrl+D)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg></button>
     <button class="icon-btn small" data-act="next" title="Next page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg></button>
   `;
   els.container.appendChild(pill);
@@ -1289,6 +1348,7 @@ function buildPaneOverlays(paneKey) {
     const act = e.target.closest('button')?.dataset.act;
     const tab = getActiveTab(paneKey);
     if (!tab || !act) return;
+    if (act === 'bookmark') { toggleBookmark(paneKey); return; } // bookmarks.js
     goToPage(paneKey, tab.currentPage - 1 + (act === 'next' ? 1 : -1));
   });
   pageInput.addEventListener('focus', () => pageInput.select());
@@ -1510,6 +1570,7 @@ function updatePagePill(paneKey) {
   if (!tab) return;
   if (document.activeElement !== pill.input) pill.input.value = String(tab.currentPage);
   pill.total.textContent = `/ ${tab.pdfDoc.numPages}`;
+  pill.el.querySelector('.bm-star').classList.toggle('on', isBookmarked(tab.filePath, tab.currentPage - 1)); // bookmarks.js
 }
 
 function goToPage(paneKey, pageIndex, topPdfY = null) {
@@ -1537,6 +1598,7 @@ function refreshSidePanel(force = false) {
   sidePanelKey = key;
   if (state.sidebarView === 'pages') buildThumbs(tab);
   else if (state.sidebarView === 'outline') buildOutline(tab);
+  else if (state.sidebarView === 'bookmarks') renderBookmarksView(); // bookmarks.js
 }
 
 function buildThumbs(tab) {
@@ -1566,7 +1628,7 @@ function buildThumbs(tab) {
   const frag = document.createDocumentFragment();
   for (let i = 0; i < pdfDoc.numPages; i++) {
     const item = document.createElement('div');
-    item.className = `thumb${i + 1 === tab.currentPage ? ' current' : ''}`;
+    item.className = `thumb${i + 1 === tab.currentPage ? ' current' : ''}${isBookmarked(tab.filePath, i) ? ' bookmarked' : ''}`;
     item.dataset.page = String(i);
     item.innerHTML = `<div class="thumb-canvas" style="width:${THUMB_WIDTH}px;height:${Math.round(THUMB_WIDTH * 1.414)}px"></div><span class="thumb-num">${i + 1}</span>`;
     item.addEventListener('click', () => {
@@ -1663,7 +1725,7 @@ async function buildOutline(tab) {
   build(outline, outlineEl, 0);
 }
 
-const SIDEBAR_VIEWS = ['files', 'search', 'pages', 'outline'];
+const SIDEBAR_VIEWS = ['files', 'search', 'pages', 'outline', 'bookmarks'];
 
 function setSidebarView(view) {
   if (sidebarEl.classList.contains('collapsed')) toggleSidebar(true);
@@ -2112,6 +2174,12 @@ window.addEventListener('keydown', (e) => {
     } else if (key === 'f') {
       e.preventDefault();
       openFind(state.activePane);
+    } else if (key === 'k' || (key === 'p' && !e.shiftKey)) {
+      e.preventDefault();
+      openPalette(); // palette.js
+    } else if (key === 'd') {
+      e.preventDefault();
+      toggleBookmark(state.activePane); // bookmarks.js
     } else if (key === ',') {
       e.preventDefault();
       openSettings();
@@ -2177,7 +2245,7 @@ window.cnedAPI.onCloseRequested(async () => {
     for (const tab of unsaved) {
       const res = await window.cnedAPI.savePdfHighlights({
         filePath: tab.filePath,
-        highlights: tab.highlights.map(h => ({ pageIndex: h.pageIndex, rects: h.rects, color: h.color, opacity: settings.highlightOpacity }))
+        highlights: tab.highlights.map(h => ({ pageIndex: h.pageIndex, rects: h.rects, color: h.color, opacity: settings.highlightOpacity, note: h.note || '' }))
       });
       if (res.ok) tab.highlights = [];
       else failed.push(`${tab.title}: ${res.error}`);

@@ -112,7 +112,7 @@ function createWindow() {
     minHeight: 600,
     backgroundColor: isLight ? '#f7f7f8' : '#141519',
     icon: path.join(__dirname, 'build', 'icon.png'),
-    title: 'Study Workspace for CNED',
+    title: 'Bedrock',
     titleBarStyle: 'hidden',
     autoHideMenuBar: true,
     titleBarOverlay: {
@@ -263,12 +263,17 @@ const num = (v) => Math.round(v * 1000) / 1000;
 
 // Adds a real PDF /Highlight annotation (removable in any PDF reader).
 // h = { pageIndex, rects: [{ x, y, width, height }] in PDF points, color: { r, g, b } in 0..1 }
-function addHighlightAnnotation(pdfDoc, page, h) {
-  const ctx = pdfDoc.context;
+function clampOpacity(o) {
+  return typeof o === 'number' ? Math.min(0.8, Math.max(0.2, o)) : DEFAULT_HIGHLIGHT_OPACITY;
+}
+
+// Appearance stream of a highlight: coloured boxes with Multiply blending, so text stays crisp and dark.
+// rects: [{ x, y, width, height }] in PDF points; returns { ap, rect, quadPoints } or null.
+function highlightAppearance(ctx, rects, color, opacity) {
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   const quadPoints = [];
   let ops = '';
-  for (const r of h.rects) {
+  for (const r of rects) {
     const x1 = num(r.x), y1 = num(r.y), x2 = num(r.x + r.width), y2 = num(r.y + r.height);
     minX = Math.min(minX, x1); minY = Math.min(minY, y1);
     maxX = Math.max(maxX, x2); maxY = Math.max(maxY, y2);
@@ -276,35 +281,109 @@ function addHighlightAnnotation(pdfDoc, page, h) {
     quadPoints.push(x1, y2, x2, y2, x1, y1, x2, y1);
     ops += `${x1} ${y1} ${num(x2 - x1)} ${num(y2 - y1)} re f\n`;
   }
-  if (!quadPoints.length) return;
-  const { r, g, b } = h.color;
-  const HIGHLIGHT_OPACITY = typeof h.opacity === 'number' ? Math.min(0.8, Math.max(0.2, h.opacity)) : DEFAULT_HIGHLIGHT_OPACITY;
+  if (!quadPoints.length) return null;
+  const { r, g, b } = color;
   const rect = [minX, minY, maxX, maxY];
-
-  // Appearance stream: coloured boxes with Multiply blending, so text stays crisp and dark.
   const appearance = ctx.stream(`/GS0 gs ${num(r)} ${num(g)} ${num(b)} rg\n${ops}`, {
     Type: 'XObject',
     Subtype: 'Form',
     BBox: rect,
-    Resources: { ExtGState: { GS0: { Type: 'ExtGState', CA: HIGHLIGHT_OPACITY, ca: HIGHLIGHT_OPACITY, BM: 'Multiply' } } }
+    Resources: { ExtGState: { GS0: { Type: 'ExtGState', CA: opacity, ca: opacity, BM: 'Multiply' } } }
   });
+  return { ap: ctx.register(appearance), rect, quadPoints };
+}
 
+function setAnnotNote(dict, note) {
+  const text = typeof note === 'string' ? note.trim() : '';
+  if (text) dict.set(PDFName.of('Contents'), PDFHexString.fromText(text.slice(0, 5000)));
+  else dict.delete(PDFName.of('Contents'));
+}
+
+// Adds a real PDF /Highlight annotation (removable in any PDF reader).
+// h = { pageIndex, rects, color: { r, g, b } in 0..1, opacity?, note? }
+function addHighlightAnnotation(pdfDoc, page, h) {
+  const ctx = pdfDoc.context;
+  const opacity = clampOpacity(h.opacity);
+  const look = highlightAppearance(ctx, h.rects, h.color, opacity);
+  if (!look) return;
+  const { r, g, b } = h.color;
   const annot = ctx.obj({
     Type: 'Annot',
     Subtype: 'Highlight',
-    Rect: rect,
-    QuadPoints: quadPoints,
+    Rect: look.rect,
+    QuadPoints: look.quadPoints,
     C: [num(r), num(g), num(b)],
-    CA: HIGHLIGHT_OPACITY,
+    CA: opacity,
     F: 4, // print
-    AP: { N: ctx.register(appearance) },
+    AP: { N: look.ap },
     P: page.ref
   });
   annot.set(PDFName.of('NM'), PDFString.of(`cned-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`));
-  annot.set(PDFName.of('T'), PDFHexString.fromText('Study Workspace'));
+  annot.set(PDFName.of('T'), PDFHexString.fromText('Bedrock'));
   annot.set(PDFName.of('M'), PDFString.fromDate(new Date()));
+  setAnnotNote(annot, h.note);
   page.node.addAnnot(ctx.register(annot));
 }
+
+// Finds an annotation of a page from pdf.js's id ("<objNum>R" or "<objNum>R<gen>").
+function findAnnotRef(page, annotId) {
+  const m = /^(\d+)R(\d*)$/.exec(annotId || '');
+  if (!m || !page) return null;
+  const objNum = Number(m[1]);
+  const gen = m[2] ? Number(m[2]) : 0;
+  const annots = page.node.Annots();
+  if (!annots) return null;
+  for (let i = 0; i < annots.size(); i++) {
+    const ref = annots.get(i);
+    if (ref instanceof PDFRef && ref.objectNumber === objNum && ref.generationNumber === gen) return ref;
+  }
+  return null;
+}
+
+const numbersOf = (arr) => (arr && arr.asArray ? arr.asArray().map(n => (n && n.asNumber ? n.asNumber() : NaN)) : []);
+
+// Changes the colour and/or the note of a highlight already saved in the PDF.
+ipcMain.handle('update-highlight', async (_, { filePath, pageIndex, annotId, color, note }) => {
+  try {
+    await ensureBackup(filePath);
+    const pdfDoc = await PDFDocument.load(await fs.promises.readFile(filePath), { ignoreEncryption: true });
+    const page = pdfDoc.getPages()[pageIndex];
+    const ref = findAnnotRef(page, annotId);
+    if (!ref) return { ok: false, error: 'Highlight not found' };
+    const ctx = pdfDoc.context;
+    const dict = ctx.lookup(ref);
+
+    if (color) {
+      const q = numbersOf(dict.lookup(PDFName.of('QuadPoints')));
+      const rects = [];
+      for (let i = 0; i + 7 < q.length; i += 8) {
+        const xs = [q[i], q[i + 2], q[i + 4], q[i + 6]], ys = [q[i + 1], q[i + 3], q[i + 5], q[i + 7]];
+        const x = Math.min(...xs), y = Math.min(...ys);
+        rects.push({ x, y, width: Math.max(...xs) - x, height: Math.max(...ys) - y });
+      }
+      if (!rects.length) {
+        const [x1, y1, x2, y2] = numbersOf(dict.lookup(PDFName.of('Rect')));
+        rects.push({ x: Math.min(x1, x2), y: Math.min(y1, y2), width: Math.abs(x2 - x1), height: Math.abs(y2 - y1) });
+      }
+      const caObj = dict.lookup(PDFName.of('CA'));
+      const opacity = clampOpacity(caObj && caObj.asNumber ? caObj.asNumber() : undefined);
+      const look = highlightAppearance(ctx, rects, color, opacity);
+      if (look) {
+        const oldAp = dict.lookup(PDFName.of('AP'));
+        const oldN = oldAp && oldAp.get ? oldAp.get(PDFName.of('N')) : null;
+        if (oldN instanceof PDFRef) ctx.delete(oldN); // don't leave the old look behind in the file
+        dict.set(PDFName.of('C'), ctx.obj([num(color.r), num(color.g), num(color.b)]));
+        dict.set(PDFName.of('AP'), ctx.obj({ N: look.ap }));
+      }
+    }
+    if (note !== undefined) setAnnotNote(dict, note);
+    dict.set(PDFName.of('M'), PDFString.fromDate(new Date()));
+    await writeAtomically(filePath, await pdfDoc.save());
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err.message };
+  }
+});
 
 ipcMain.handle('save-pdf-highlights', async (_, { filePath, highlights }) => {
   try {

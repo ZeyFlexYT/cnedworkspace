@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; worker-src 'self' blob:; object-src 'none'" />
-  <title>Study Workspace for CNED</title>
+  <title>Bedrock</title>
   <link rel="stylesheet" href="styles.css" />
   <script src="./node_modules/pdfjs-dist/build/pdf.min.js"></script>
 </head>
@@ -17,7 +17,7 @@
       </button>
       <div class="brand">
         <img class="brand-icon" src="build/icon.png" alt="" />
-        <span>Study Workspace</span>
+        <span>Bedrock</span>
       </div>
     </div>
 
@@ -139,6 +139,7 @@
           <button class="view-btn" data-view="search" title="Search in all PDFs (Ctrl+Shift+F)">Search</button>
           <button class="view-btn" data-view="pages">Pages</button>
           <button class="view-btn" data-view="outline">Contents</button>
+          <button class="view-btn view-btn-icon" data-view="bookmarks" title="Bookmarks (Ctrl+D bookmarks the page you're reading)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg></button>
         </div>
 
         <div id="view-files" class="sidebar-view">
@@ -185,6 +186,10 @@
 
         <div id="view-outline" class="sidebar-view hidden">
           <div id="outline" class="outline"></div>
+        </div>
+
+        <div id="view-bookmarks" class="sidebar-view hidden">
+          <div id="bookmarks" class="bookmarks"></div>
         </div>
       </div>
     </aside>
@@ -280,7 +285,7 @@
           <h3>About &amp; updates</h3>
           <div class="set-row about-row">
             <img class="about-icon" src="build/icon.png" alt="" />
-            <span class="set-label">Study Workspace for CNED<small id="set-version">Version</small></span>
+            <span class="set-label">Bedrock<small id="set-version">Version</small></span>
             <button id="btn-check-updates" class="tool-btn">Check for updates</button>
           </div>
           <div id="set-update-status" class="set-hint update-status"></div>
@@ -307,7 +312,7 @@
     <div class="modal welcome" role="dialog" aria-label="Welcome">
       <section class="wl-step" data-step="hello">
         <img class="wl-logo" src="build/icon.png" alt="" />
-        <h1>Welcome to Study Workspace</h1>
+        <h1>Welcome to Bedrock</h1>
         <p class="wl-lead">Read your CNED courses, highlight them like on paper and find anything in seconds.</p>
         <div class="wl-actions center"><button id="wl-start" class="tool-btn primary big">Get started</button></div>
       </section>
@@ -371,6 +376,19 @@
     <button id="ub-restart" class="tool-btn primary">Restart</button>
   </div>
 
+  <!-- Command palette (Ctrl+K) -->
+  <div id="palette" class="modal-backdrop palette-backdrop hidden">
+    <div class="modal palette" role="dialog" aria-label="Command palette">
+      <div class="palette-input">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16" y2="16"/></svg>
+        <input id="palette-input" type="text" placeholder="Open a PDF, go to a bookmark, run a command…" spellcheck="false" autocomplete="off" />
+        <kbd>Esc</kbd>
+      </div>
+      <div id="palette-list" class="palette-list" role="listbox"></div>
+      <div class="palette-foot"><span><kbd>↑</kbd><kbd>↓</kbd> move</span><span><kbd>Enter</kbd> open</span><span><kbd>&gt;</kbd> commands only</span><span>a number: go to that page</span></div>
+    </div>
+  </div>
+
   <div id="toast" class="toast"></div>
   <script src="ui.js"></script>
   <script src="renderer.js"></script>
@@ -378,6 +396,9 @@
   <script src="search.js"></script>
   <script src="settings.js"></script>
   <script src="subjects.js"></script>
+  <script src="hltoolbar.js"></script>
+  <script src="bookmarks.js"></script>
+  <script src="palette.js"></script>
   <script src="welcome.js"></script>
 </body>
 </html>

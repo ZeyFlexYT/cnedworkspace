@@ -16,19 +16,27 @@ const EXTRA_COLORS = ['#2dd4bf', '#38bdf8', '#a3e635', '#e879f9', '#fbbf24', '#8
 
 // { [folderName]: '#rrggbb' } chosen by the user (saved in study.json)
 let subjectColors = {};
+// Everything kept in study.json: { subjects, bookmarks } (bookmarks.js uses studyData.bookmarks)
+let studyData = {};
 
 async function loadSubjectColors() {
   const saved = await window.cnedAPI.loadStudy();
+  studyData = saved && typeof saved === 'object' ? saved : {};
   subjectColors = {};
   // study.json of 1.1.0 kept { subjects: { name: { color, mode } } }
-  for (const [name, v] of Object.entries(saved?.subjects || {})) {
+  for (const [name, v] of Object.entries(studyData.subjects || {})) {
     const color = typeof v === 'string' ? v : v?.color;
     if (/^#[0-9a-f]{6}$/i.test(color || '')) subjectColors[name] = color;
   }
 }
 
+function saveStudyData() {
+  studyData.subjects = subjectColors;
+  window.cnedAPI.saveStudy(studyData);
+}
+
 function saveSubjectColors() {
-  window.cnedAPI.saveStudy({ subjects: subjectColors });
+  saveStudyData();
 }
 
 function hashString(s) {
@@ -60,7 +68,44 @@ function subjectColorForPath(filePath) {
 }
 
 function isSubjectFolder(node) {
-  return state.treeData.includes(node);
+  return state.treeData.some(n => n.path === node.path);
+}
+
+// Folders hidden from the sidebar (right-click a folder → "Hide folder"), kept in study.json
+const samePath = (a, b) => a.replace(/[\\/]+$/, '').toLowerCase() === b.replace(/[\\/]+$/, '').toLowerCase();
+
+function hiddenFolders() {
+  return Array.isArray(studyData.hiddenFolders) ? studyData.hiddenFolders : [];
+}
+
+function isFolderHidden(folderPath) {
+  return hiddenFolders().some(p => samePath(p, folderPath));
+}
+
+function setFolderHidden(folderPath, hidden) {
+  const list = hiddenFolders().filter(p => !samePath(p, folderPath));
+  if (hidden) list.push(folderPath);
+  studyData.hiddenFolders = list;
+  saveStudyData();
+  renderTree();
+}
+
+// The tree without hidden folders (other nodes are kept as they are)
+function withoutHiddenFolders(nodes) {
+  if (!hiddenFolders().length) return nodes;
+  return nodes
+    .filter(n => !(n.type === 'folder' && isFolderHidden(n.path)))
+    .map(n => (n.type === 'folder' ? { ...n, children: withoutHiddenFolders(n.children || []) } : n));
+}
+
+function countHiddenFolders(nodes) {
+  let n = 0;
+  for (const node of nodes) {
+    if (node.type !== 'folder') continue;
+    if (isFolderHidden(node.path)) n++;
+    else n += countHiddenFolders(node.children || []);
+  }
+  return n;
 }
 
 function pickSubjectColor(name) {
