@@ -121,7 +121,7 @@ const TOUR = [
   {
     target: '#folder-tree',
     title: 'Your courses',
-    text: 'All your CNED PDFs are here. Click one to open it, or drag it onto the tabs. Drop it on the right side of a page to open it in split screen.'
+    text: 'All your CNED PDFs are here. Click one to open it, or drag it onto the tabs. Drop it near any edge of a page to open it beside, above or below.'
   },
   {
     target: '#tool-select-group',

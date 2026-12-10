@@ -457,7 +457,8 @@ body.ready .tree-children {
   flex: 1;
   display: flex;
   flex-direction: column;
-  min-width: 240px;
+  min-width: 0;
+  min-height: 0;
   border-top: 2px solid transparent;
   transition: border-color 0.15s ease;
 }
@@ -1383,7 +1384,10 @@ body.dragging, body.dragging * { cursor: grabbing; }
   transition: opacity 0.16s ease, transform 0.2s ease, left 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 .drop-zone.show { opacity: 1; transform: none; }
-.drop-zone.split { left: 62%; }
+.drop-zone.zone-left { right: 50%; }
+.drop-zone.zone-right { left: 50%; }
+.drop-zone.zone-top { bottom: 50%; }
+.drop-zone.zone-bottom { top: calc(50% + 23px); }
 .drop-zone-inner {
   display: flex;
   align-items: center;
@@ -1973,3 +1977,43 @@ body.night-pages .note-badge { filter: none; }
   color: var(--text-muted); font: inherit; font-size: 12px; cursor: pointer; text-align: center;
 }
 .tree-hidden-toggle:hover { color: var(--text-primary); border-color: var(--text-muted); }
+/* Smooth zoom: the old image stays on top (stretched) until the sharp one is drawn */
+.pdf-page-wrapper canvas.stale { position: absolute; inset: 0; opacity: 1; transition: none; }
+.pdf-page-wrapper canvas.instant { transition: none; }
+.viewer-area.zooming .highlight-layer,
+.viewer-area.zooming .search-layer,
+.viewer-area.zooming .note-layer { visibility: hidden; }
+
+/* ---------------------------------------------------------------------------
+   Pane layout (layout.js): panes side by side and/or stacked, any number
+   --------------------------------------------------------------------------- */
+.pane-split { display: flex; min-width: 0; min-height: 0; }
+.pane-split.split-row { flex-direction: row; }
+.pane-split.split-col { flex-direction: column; }
+.pane-split > .pane, .pane-split > .pane-split { min-width: 0; min-height: 0; }
+.pane-split > .split-resizer { position: relative; z-index: 5; background: var(--border); }
+.pane-split.split-row > .split-resizer { width: 4px; cursor: col-resize; }
+.pane-split.split-col > .split-resizer { width: auto; height: 4px; cursor: row-resize; }
+.pane-split > .split-resizer:hover, .pane-split > .split-resizer.dragging { background: var(--accent); }
+body.resizing-col, body.resizing-col * { cursor: col-resize !important; user-select: none; }
+body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-select: none; }
+.pane-split.split-col > .pane { border-top-width: 2px; }
+
+/* Close button of a pane (only when there are several) */
+.pane-close {
+  display: none; position: absolute; top: 6px; right: 6px; z-index: 22;
+  width: 26px; height: 26px; border-radius: 7px; border: none;
+  align-items: center; justify-content: center;
+  background: transparent; color: var(--text-muted); cursor: pointer;
+}
+.pane-close svg { width: 15px; height: 15px; }
+.pane-close:hover { background: var(--bg-hover); color: var(--danger); }
+body.multi-pane .pane-close { display: inline-flex; }
+body.multi-pane .tabs-bar { padding-right: 36px; }
+.pane-empty-close { margin-top: 14px; }
+
+/* A new pane grows in */
+@keyframes pane-enter { from { opacity: 0; transform: scale(0.97); } to { opacity: 1; transform: none; } }
+.pane.pane-enter { animation: pane-enter 0.22s cubic-bezier(0.2, 0.8, 0.2, 1); }
+/* While dragging, a drop on the close button lands on the tab bar under it */
+body.dragging .pane-close { pointer-events: none; }

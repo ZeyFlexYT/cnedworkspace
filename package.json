@@ -1,7 +1,7 @@
 {
   "name": "cned-study-workspace",
   "productName": "Bedrock",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "Bedrock: a desktop PDF workspace for CNED students",
   "author": "ZeyFlexYT",
   "license": "UNLICENSED",
@@ -42,6 +42,7 @@
       "index.html",
       "styles.css",
       "renderer.js",
+      "layout.js",
       "ui.js",
       "dnd.js",
       "search.js",

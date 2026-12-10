@@ -32,8 +32,13 @@ function paletteCommands() {
     })),
     { label: 'Find in this PDF', hint: 'Ctrl+F', need: 'tab', run: () => openFind(state.activePane) },
     { label: 'Search in all PDFs', hint: 'Ctrl+Shift+F', run: () => setSidebarView('search') },
-    { label: state.splitMode ? 'Close split screen' : 'Split screen', run: () => toggleSplitScreen() },
-    { label: 'Move tab to the other side', need: 'tab', run: () => moveCurrentTabAcross() },
+    { label: 'Split right (new pane beside this one)', run: () => splitPane(state.activePane, 'right') },
+    { label: 'Split down (new pane below this one)', run: () => splitPane(state.activePane, 'bottom') },
+    ...(state.splitMode ? [
+      { label: 'Close this pane', run: () => closePane(state.activePane, true) },
+      { label: 'Back to one pane (close all splits)', run: () => mergeAllPanes() }
+    ] : []),
+    { label: 'Move tab to the next pane', need: 'tab', run: () => moveCurrentTabAcross() },
     { label: 'Close tab', hint: 'Ctrl+W', need: 'tab', run: () => closeTab(state.activePane, getActiveTab().id) },
     { label: 'Zoom in', hint: 'Ctrl +', need: 'tab', run: () => zoomBy(1.15) },
     { label: 'Zoom out', hint: 'Ctrl -', need: 'tab', run: () => zoomBy(1 / 1.15) },
@@ -114,7 +119,7 @@ function buildPaletteItems(raw) {
   if (!query) {
     if (commandsOnly) return cmds;
     // Nothing typed: open tabs, bookmarks of this PDF, then commands
-    for (const k of ['left', 'right']) {
+    for (const k of paneKeys()) {
       for (const t of state.panes[k].tabs) {
         if (t === tab) continue;
         items.push({ kind: 'tab', icon: 'tab', label: t.title.replace(/\.pdf$/i, ''), sub: 'Open tab', color: subjectColorForPath(t.filePath), run: () => activateTab(k, t.id) });
@@ -133,7 +138,7 @@ function buildPaletteItems(raw) {
     if (s > 0) items.push({ ...c, score: s + (commandsOnly ? 0 : 1) });
   }
   if (!commandsOnly) {
-    const openPaths = new Set(['left', 'right'].flatMap(k => state.panes[k].tabs.map(t => t.filePath)));
+    const openPaths = new Set(paneKeys().flatMap(k => state.panes[k].tabs.map(t => t.filePath)));
     for (const f of allPdfFiles()) {
       const folder = relativeFolder(f.path);
       const name = f.name.replace(/\.pdf$/i, '');

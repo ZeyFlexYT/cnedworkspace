@@ -117,8 +117,7 @@ function pickSubjectColor(name) {
   const apply = () => {
     subjectColors[name] = input.value;
     renderTree();
-    renderPaneTabs('left');
-    renderPaneTabs('right');
+    paneKeys().forEach(renderPaneTabs);
   };
   input.addEventListener('input', apply);
   input.addEventListener('change', () => { apply(); saveSubjectColors(); input.remove(); });
@@ -129,6 +128,5 @@ function resetSubjectColor(name) {
   delete subjectColors[name];
   saveSubjectColors();
   renderTree();
-  renderPaneTabs('left');
-  renderPaneTabs('right');
+  paneKeys().forEach(renderPaneTabs);
 }

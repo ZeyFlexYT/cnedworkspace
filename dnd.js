@@ -43,7 +43,7 @@ function endDrag() {
   dragInfo = null;
   document.body.classList.remove('dragging');
   document.querySelectorAll('.drag-source').forEach(el => el.classList.remove('drag-source'));
-  for (const paneKey of ['left', 'right']) {
+  for (const paneKey of Object.keys(paneEls)) {
     hideTabIndicator(paneKey);
     hideDropZone(paneKey);
   }
@@ -61,7 +61,7 @@ function droppedPdfPaths(e) {
     .filter(Boolean);
 }
 
-// Move a tab within its pane (index) or to the other pane.
+// Move a tab within its pane (index) or to another pane.
 async function moveTabTo(srcKey, tabId, dstKey, index) {
   const src = state.panes[srcKey];
   const tab = src.tabs.find(t => t.id === tabId);
@@ -78,7 +78,7 @@ async function moveTabTo(srcKey, tabId, dstKey, index) {
     return;
   }
 
-  if (dstKey === 'right' && !state.splitMode) toggleSplitScreen(true);
+  if (!state.panes[dstKey]) dstKey = splitPane(srcKey, 'right'); // layout.js
   saveScrollPos(srcKey);
   saveScrollPos(dstKey);
 
@@ -94,9 +94,11 @@ async function moveTabTo(srcKey, tabId, dstKey, index) {
   setActivePane(dstKey);
   renderPaneTabs(srcKey);
   renderPaneTabs(dstKey);
-  if (wasActive) await renderActiveTabPdf(srcKey);
+  // A pane left without tabs closes (layout.js)
+  const srcClosed = closePaneIfEmpty(srcKey);
+  if (!srcClosed && wasActive) await renderActiveTabPdf(srcKey);
   await renderActiveTabPdf(dstKey);
-  afterActiveTabChange(srcKey);
+  if (!srcClosed) afterActiveTabChange(srcKey);
   afterActiveTabChange(dstKey);
 }
 
@@ -148,27 +150,33 @@ function hideTabIndicator(paneKey) {
 }
 
 // ---------------------------------------------------------------------------
-// Viewer: "open here" / "open in split screen" zones
+// Viewer: drop in the middle = open here; near an edge = split that pane on that side
 // ---------------------------------------------------------------------------
-function dropZoneFor(paneKey, clientX) {
+const ZONE_LABELS = { pane: 'Open here', left: 'Open on the left', right: 'Open on the right', top: 'Open above', bottom: 'Open below' };
+
+function dropZoneFor(paneKey, clientX, clientY) {
   const r = paneEls[paneKey].viewer.getBoundingClientRect();
-  if (!state.splitMode && paneKey === 'left' && clientX > r.left + r.width * 0.62) return 'split';
-  return 'pane';
+  const fx = (clientX - r.left) / r.width;
+  const fy = (clientY - r.top) / r.height;
+  const dist = { left: fx, right: 1 - fx, top: fy, bottom: 1 - fy };
+  const [side, d] = Object.entries(dist).sort((a, b) => a[1] - b[1])[0];
+  return d < 0.25 ? side : 'pane';
 }
 
 function showDropZone(paneKey, zone) {
   const el = dropZones[paneKey];
-  el.classList.toggle('split', zone === 'split');
-  el.querySelector('span').textContent = zone === 'split' ? 'Open in split screen' : 'Open here';
-  el.classList.add('show');
+  if (!el) return;
+  el.className = `drop-zone show zone-${zone}`;
+  el.querySelector('span').textContent = ZONE_LABELS[zone];
 }
 
 function hideDropZone(paneKey) {
   dropZones[paneKey]?.classList.remove('show');
 }
 
-function setupDragAndDrop() {
-  for (const paneKey of ['left', 'right']) {
+// Drop targets of one pane (called by createPane in layout.js)
+function setupPaneDnd(paneKey) {
+  {
     const els = paneEls[paneKey];
 
     const ind = document.createElement('div');
@@ -210,7 +218,7 @@ function setupDragAndDrop() {
       e.preventDefault();
       e.dataTransfer.dropEffect = dragInfo?.kind === 'tab' ? 'move' : 'copy';
       hideTabIndicator(paneKey);
-      showDropZone(paneKey, dropZoneFor(paneKey, e.clientX));
+      showDropZone(paneKey, dropZoneFor(paneKey, e.clientX, e.clientY));
     });
     els.viewer.addEventListener('dragleave', (e) => {
       if (!els.viewer.contains(e.relatedTarget)) hideDropZone(paneKey);
@@ -218,11 +226,15 @@ function setupDragAndDrop() {
     els.viewer.addEventListener('drop', (e) => {
       if (!acceptsDrag(e)) return;
       e.preventDefault();
-      const target = dropZoneFor(paneKey, e.clientX) === 'split' ? 'right' : paneKey;
+      const zone = dropZoneFor(paneKey, e.clientX, e.clientY);
+      const target = zone === 'pane' ? paneKey : splitPane(paneKey, zone); // layout.js
       performDrop(e, target, null);
     });
   }
 
+}
+
+function setupDragAndDrop() {
   // Never let a drop navigate the window away (e.g. a PDF dropped on the toolbar).
   window.addEventListener('dragover', (e) => {
     if (!e.defaultPrevented) {

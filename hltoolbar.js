@@ -413,7 +413,7 @@ async function drawSavedNoteBadges(info) {
     const note = a.subtype === 'Highlight' ? annotNote(a) : '';
     if (!note) continue;
     layer.appendChild(makeNoteBadge(info, annotRects(a), note, 'saved', () => {
-      const paneKey = ['left', 'right'].find(k => renderSessions[k] && renderSessions[k].pages[info.pageIndex] === info);
+      const paneKey = paneKeys().find(k => renderSessions[k] && renderSessions[k].pages[info.pageIndex] === info);
       if (paneKey) openSavedPopup(paneKey, renderSessions[paneKey].tab, info, a);
     }));
   }

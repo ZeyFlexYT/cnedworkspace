@@ -63,7 +63,7 @@ function setBookmarks(filePath, list) {
 
 // Update the stars everywhere the file is shown
 function refreshBookmarkMarks(filePath) {
-  for (const paneKey of ['left', 'right']) {
+  for (const paneKey of paneKeys()) {
     const session = renderSessions[paneKey];
     if (session && session.tab && session.tab.filePath === filePath) {
       for (const info of session.pages) info.wrapper.classList.toggle('bookmarked', isBookmarked(filePath, info.pageIndex));
@@ -79,7 +79,7 @@ function refreshBookmarkMarks(filePath) {
 
 // Open a PDF (or switch to its tab) and show a page
 async function openFileAtPage(filePath, pageIndex) {
-  let paneKey = ['left', 'right'].find(k => state.panes[k].tabs.some(t => t.filePath === filePath));
+  let paneKey = paneKeys().find(k => state.panes[k].tabs.some(t => t.filePath === filePath));
   if (paneKey) {
     const tab = state.panes[paneKey].tabs.find(t => t.filePath === filePath);
     await activateTab(paneKey, tab.id);

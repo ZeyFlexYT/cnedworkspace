@@ -22,14 +22,15 @@ const state = {
   nightPages: false,
   links: [],
   sidebarView: 'files',
-  splitMode: false,
+  // true when more than one pane is open (layout.js)
+  get splitMode() { return Object.keys(this.panes).length > 1; },
   activePane: 'left',
   tool: 'highlight', // 'select' | 'highlight' | 'eraser'
   activeColor: 'yellow',
-  panes: {
-    left: { tabs: [], activeTabId: null },
-    right: { tabs: [], activeTabId: null }
-  }
+  // id -> { tabs, activeTabId }; panes are created by layout.js ('left' is the first one)
+  panes: {},
+  // How the panes are arranged: { type: 'pane', id } | { type: 'split', dir: 'row'|'col', children, sizes }
+  layout: null
 };
 
 let tabCounter = 1;
@@ -38,7 +39,6 @@ let toastTimer = null;
 // DOM Elements
 const sidebarEl = document.getElementById('sidebar');
 const sidebarResizer = document.getElementById('sidebar-resizer');
-const paneResizer = document.getElementById('pane-resizer');
 const folderNameEl = document.getElementById('folder-name');
 const folderTreeEl = document.getElementById('folder-tree');
 const searchInput = document.getElementById('search-input');
@@ -48,18 +48,8 @@ const restoreBtn = document.getElementById('btn-restore');
 const thumbsEl = document.getElementById('thumbs');
 const outlineEl = document.getElementById('outline');
 
-const paneEls = {
-  left: {
-    container: document.getElementById('pane-left'),
-    tabsBar: document.getElementById('tabs-left'),
-    viewer: document.getElementById('viewer-left')
-  },
-  right: {
-    container: document.getElementById('pane-right'),
-    tabsBar: document.getElementById('tabs-right'),
-    viewer: document.getElementById('viewer-right')
-  }
-};
+// id -> { container, tabsBar, viewer, find, pill } (filled by createPane in layout.js)
+const paneEls = {};
 
 // ---------------------------------------------------------------------------
 // Small helpers
@@ -78,15 +68,19 @@ function getBaseName(filePath) {
 
 function getActiveTab(paneKey = state.activePane) {
   const pane = state.panes[paneKey];
+  if (!pane) return null; // pane closed meanwhile
   return pane.tabs.find(t => t.id === pane.activeTabId) || null;
 }
 
+// The pane after this one (in layout order), or null when it is the only pane
 function otherPane(paneKey) {
-  return paneKey === 'left' ? 'right' : 'left';
+  const keys = paneKeys();
+  if (keys.length < 2) return null;
+  return keys[(keys.indexOf(paneKey) + 1) % keys.length];
 }
 
 function paneOfTab(tab) {
-  for (const paneKey of ['left', 'right']) {
+  for (const paneKey of paneKeys()) {
     if (state.panes[paneKey].tabs.includes(tab)) return paneKey;
   }
   return null;
@@ -94,7 +88,7 @@ function paneOfTab(tab) {
 
 function allOpenTabsFor(filePath) {
   const result = [];
-  for (const paneKey of ['left', 'right']) {
+  for (const paneKey of paneKeys()) {
     for (const tab of state.panes[paneKey].tabs) {
       if (tab.filePath === filePath) result.push({ paneKey, tab });
     }
@@ -150,8 +144,7 @@ function setTool(tool) {
 function setActivePane(paneKey) {
   const changed = state.activePane !== paneKey;
   state.activePane = paneKey;
-  paneEls.left.container.classList.toggle('active-pane', paneKey === 'left');
-  paneEls.right.container.classList.toggle('active-pane', paneKey === 'right');
+  for (const k of Object.keys(paneEls)) paneEls[k].container.classList.toggle('active-pane', k === paneKey);
   updateZoomLabel();
   if (changed) highlightActiveSidebarFile();
 }
@@ -165,6 +158,7 @@ function updateZoomLabel() {
 
 // Called whenever the active tab (or active pane) changes.
 function afterActiveTabChange(paneKey) {
+  if (!paneEls[paneKey]) return; // pane closed meanwhile
   highlightActiveSidebarFile();
   updateZoomLabel();
   updatePagePill(paneKey);
@@ -351,7 +345,7 @@ async function refreshFileEverywhere(filePath) {
     }
     await reloadTabDoc(tab, bytes);
   }
-  for (const paneKey of ['left', 'right']) {
+  for (const paneKey of paneKeys()) {
     renderPaneTabs(paneKey);
     if (panesToRedraw.has(paneKey)) await renderActiveTabPdf(paneKey);
   }
@@ -394,9 +388,9 @@ async function popupMenu(items, opts) {
   return showMenu(items, opts);
 }
 
+// Open in the next pane; with a single pane, split the screen first
 async function openInOtherPane(filePath) {
-  const target = otherPane(state.activePane);
-  if (!state.splitMode) toggleSplitScreen(true);
+  const target = otherPane(state.activePane) || splitPane(state.activePane, 'right');
   setActivePane(target);
   await openPdfInPane(filePath, target, true);
 }
@@ -406,7 +400,8 @@ async function showFileContextMenu(filePath) {
   const choice = await popupMenu([
     { id: 'open-tab', label: 'Open in new tab' },
     { id: 'open-replace', label: 'Open in current tab' },
-    { id: 'open-other', label: 'Open in other pane (split screen)' },
+    { id: 'open-other', label: state.splitMode ? 'Open in the next pane' : 'Open in split screen' },
+    { id: 'open-split-down', label: 'Open in a new pane below' },
     { type: 'separator' },
     { id: 'restore', label: 'Restore original (remove saved highlights)', enabled: hasBackup },
     { type: 'separator' },
@@ -417,6 +412,10 @@ async function showFileContextMenu(filePath) {
     case 'open-tab': return openPdfInPane(filePath, state.activePane, true);
     case 'open-replace': return openPdfInPane(filePath, state.activePane, false);
     case 'open-other': return openInOtherPane(filePath);
+    case 'open-split-down': {
+      const id = splitPane(state.activePane, 'bottom');
+      return openPdfInPane(filePath, id, true);
+    }
     case 'restore': return restoreOriginal(filePath);
     case 'reveal': return window.cnedAPI.showInFolder(filePath);
     case 'copy':
@@ -480,7 +479,9 @@ async function showTabContextMenu(paneKey, tab) {
     { id: 'close', label: 'Close tab' },
     { id: 'close-others', label: 'Close other tabs', enabled: pane.tabs.length > 1 },
     { type: 'separator' },
-    { id: 'move', label: `Move to ${paneKey === 'left' ? 'right' : 'left'} pane` },
+    { id: 'move', label: state.splitMode ? 'Move to the next pane' : 'Move to split screen' },
+    { id: 'split-right', label: 'Split right with this tab', enabled: pane.tabs.length > 1 || state.splitMode },
+    { id: 'split-down', label: 'Split down with this tab', enabled: pane.tabs.length > 1 || state.splitMode },
     { id: 'restore', label: 'Restore original (remove saved highlights)', enabled: hasBackup },
     { type: 'separator' },
     { id: 'reveal', label: 'Show in File Explorer' },
@@ -496,6 +497,11 @@ async function showTabContextMenu(paneKey, tab) {
     case 'move':
       await activateTab(paneKey, tab.id);
       return moveCurrentTabAcross();
+    case 'split-right':
+    case 'split-down': {
+      const id = splitPane(paneKey, choice === 'split-right' ? 'right' : 'bottom');
+      return moveTabTo(paneKey, tab.id, id, null); // dnd.js
+    }
     case 'restore': return restoreOriginal(tab.filePath);
     case 'reveal': return window.cnedAPI.showInFolder(tab.filePath);
     case 'copy':
@@ -522,8 +528,8 @@ folderTreeEl.addEventListener('contextmenu', async (e) => {
 
 // insertIndex (optional): where to put the tab in the tab bar (used by drag & drop).
 async function openPdfInPane(filePath, paneKey, inNewTab, insertIndex = null) {
+  if (!state.panes[paneKey]) paneKey = splitPane(state.activePane, 'right'); // e.g. 'right' asked while not split
   const pane = state.panes[paneKey];
-  if (paneKey === 'right' && !state.splitMode) toggleSplitScreen(true);
 
   // Switch if already open in this pane (and move it if it was dropped somewhere)
   const existing = pane.tabs.find(t => t.filePath === filePath);
@@ -736,8 +742,9 @@ async function closeTab(paneKey, tabId) {
   }
 
   renderPaneTabs(paneKey);
-  if (wasActive) await renderActiveTabPdf(paneKey);
   tab.pdfDoc?.destroy(); // free memory held by pdf.js
+  if (closePaneIfEmpty(paneKey)) return; // layout.js
+  if (wasActive) await renderActiveTabPdf(paneKey);
   afterActiveTabChange(paneKey);
 }
 
@@ -760,12 +767,13 @@ function startRenderSession(paneKey) {
 }
 
 function emptyStateHtml(paneKey) {
-  return paneKey === 'left'
+  return !state.splitMode
     ? `<div class="empty-state"><div class="empty-icon">📄</div><h2>Ready to study</h2><p>Select any PDF from your CNED sidebar to open it here.</p></div>`
-    : `<div class="empty-state"><div class="empty-icon">◫</div><h2>Split Screen Pane</h2><p>Click here, then pick a PDF from the sidebar or use <strong>Move Tab</strong>.</p></div>`;
+    : `<div class="empty-state"><div class="empty-icon">◫</div><h2>Empty pane</h2><p>Click here, then pick a PDF in the sidebar, or drag a tab here.</p><button class="tool-btn pane-empty-close" data-close-pane="${paneKey}">Close this pane</button></div>`;
 }
 
 async function renderActiveTabPdf(paneKey, opts = {}) {
+  if (!paneEls[paneKey]) return; // pane closed meanwhile
   const viewer = paneEls[paneKey].viewer;
   const tab = getActiveTab(paneKey);
   const session = startRenderSession(paneKey);
@@ -847,34 +855,45 @@ async function renderActiveTabPdf(paneKey, opts = {}) {
 
 function drawPage(info, session) {
   if (info.drawPromise) return info.drawPromise;
+  const gen = info.gen || 0; // bumped when the page is re-drawn at a new zoom
+  const stillValid = () => !session.cancelled && (info.gen || 0) === gen;
   info.drawPromise = (async () => {
-    if (session.cancelled) return;
+    if (!stillValid()) return;
     const { page, viewport, wrapper } = info;
     const dpr = window.devicePixelRatio || 1;
 
     const canvas = document.createElement('canvas');
     canvas.width = Math.floor(viewport.width * dpr);
     canvas.height = Math.floor(viewport.height * dpr);
-    canvas.style.width = `${viewport.width}px`;
-    canvas.style.height = `${viewport.height}px`;
+    // 100%: while zooming, the canvas simply stretches with its page until it is re-drawn
+    canvas.style.width = '100%';
+    canvas.style.height = '100%';
     const ctx = canvas.getContext('2d');
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    // Re-draw after a zoom: the old (stretched) image stays on top until the sharp one is ready
+    const stale = wrapper.querySelectorAll('canvas.stale');
+    if (stale.length) canvas.classList.add('instant');
     wrapper.insertBefore(canvas, wrapper.firstChild);
 
     const renderTask = page.render({ canvasContext: ctx, viewport });
     session.tasks.add(renderTask);
     const canvasDone = renderTask.promise
       .then(() => {
+        if (!stillValid()) { canvas.remove(); return; }
         canvas.classList.add('shown'); // fades the page in
-        if (!session.cancelled) drawSavedNoteBadges(info); // hltoolbar.js
+        wrapper.querySelectorAll('canvas.stale').forEach(c => c.remove());
+        drawSavedNoteBadges(info); // hltoolbar.js
       })
-      .catch(err => { if (err?.name !== 'RenderingCancelledException') console.error(err); })
+      .catch(err => {
+        canvas.remove();
+        if (err?.name !== 'RenderingCancelledException') console.error(err);
+      })
       .finally(() => session.tasks.delete(renderTask));
 
     // Invisible, selectable text on top of the canvas
     const textDone = (async () => {
       const textContent = await getPageText(session.tab, info.pageIndex);
-      if (session.cancelled || !textContent) return;
+      if (!stillValid() || !textContent) return;
       const textTask = pdfjsLib.renderTextLayer({
         textContentSource: textContent,
         container: info.textLayer,
@@ -889,7 +908,7 @@ function drawPage(info, session) {
       } finally {
         session.tasks.delete(textTask);
       }
-      if (session.cancelled) return;
+      if (!stillValid()) return;
       const end = document.createElement('div');
       end.className = 'endOfContent';
       info.textLayer.appendChild(end);
@@ -900,6 +919,66 @@ function drawPage(info, session) {
     await Promise.all([canvasDone, textDone]);
   })();
   return info.drawPromise;
+}
+
+// ---------------------------------------------------------------------------
+// Smooth zoom: pages are resized at once (their current image stretches),
+// then re-drawn sharp in place once the zoom settles. Nothing is rebuilt or blanked.
+// ---------------------------------------------------------------------------
+
+// Resize every page of the pane to a new scale, keeping `point` (or the centre) in place.
+function resizePagesLive(paneKey, scale, point) {
+  const session = renderSessions[paneKey];
+  const tab = getActiveTab(paneKey);
+  if (!session || !session.ready || !tab || session.tab !== tab || !session.pages.length) return false;
+  const viewer = paneEls[paneKey].viewer;
+  const anchor = captureAnchor(paneKey, point);
+  for (const info of session.pages) {
+    const vp = info.page.getViewport({ scale });
+    info.liveViewport = vp;
+    info.wrapper.style.width = `${vp.width}px`;
+    info.wrapper.style.height = `${vp.height}px`;
+    info.wrapper.style.setProperty('--scale-factor', String(vp.scale));
+  }
+  viewer.classList.add('zooming'); // hides highlight boxes etc. until they are redrawn
+  if (anchor) restoreAnchor(viewer, session.pages, anchor);
+  return true;
+}
+
+// After a live resize: redraw everything at the new scale, page by page as they come into view.
+function redrawPagesAtNewScale(paneKey) {
+  const session = renderSessions[paneKey];
+  if (!session || !session.ready) return;
+  const tab = session.tab;
+  session.tasks.forEach(t => t.cancel());
+  session.tasks.clear();
+  if (session.observer) session.observer.disconnect();
+  for (const info of session.pages) {
+    if (info.liveViewport) { info.viewport = info.liveViewport; info.liveViewport = null; }
+    info.gen = (info.gen || 0) + 1;
+    info.drawPromise = null;
+    info.wrapper.querySelectorAll('canvas').forEach(c => {
+      if (c.classList.contains('shown')) c.classList.add('stale'); else c.remove();
+    });
+    info.textLayer.innerHTML = '';
+    info.textDivs = [];
+    info.textReady = false;
+    info.searchLayer.innerHTML = '';
+    if (info.noteLayer) info.noteLayer.querySelectorAll('.note-badge.saved').forEach(b => b.remove());
+    drawPendingHighlights(tab, info);
+  }
+  paneEls[paneKey].viewer.classList.remove('zooming');
+  const observer = new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      if (!entry.isIntersecting) continue;
+      observer.unobserve(entry.target);
+      const info = session.pages[Number(entry.target.dataset.page)];
+      if (info) drawPage(info, session);
+    }
+  }, { root: paneEls[paneKey].viewer, rootMargin: '1200px 0px' });
+  session.observer = observer;
+  session.pages.forEach(p => observer.observe(p.wrapper));
+  updateCurrentPage(paneKey);
 }
 
 function getPageText(tab, pageIndex) {
@@ -950,7 +1029,7 @@ function drawPendingHighlights(tab, info) {
 }
 
 function redrawHighlightsOnPage(tab, pageIndex) {
-  for (const paneKey of ['left', 'right']) {
+  for (const paneKey of paneKeys()) {
     const session = renderSessions[paneKey];
     if (session && session.tab === tab && session.pages[pageIndex]) {
       drawPendingHighlights(tab, session.pages[pageIndex]);
@@ -1247,7 +1326,7 @@ window.addEventListener('mouseup', (e) => {
 // Find in document
 // ---------------------------------------------------------------------------
 
-const findTokens = { left: 0, right: 0 };
+const findTokens = {}; // pane id -> search generation
 
 // Lower-case, accent-free, ligature-free, single-spaced, with a map back to original offsets.
 function normalizeForSearch(str) {
@@ -1399,7 +1478,7 @@ function openFind(paneKey) {
 
 function closeFind(paneKey) {
   hideAnimated(paneEls[paneKey].find.bar, 'anim-rise-out');
-  findTokens[paneKey]++;
+  findTokens[paneKey] = (findTokens[paneKey] || 0) + 1;
   const tab = getActiveTab(paneKey);
   if (tab) tab.find = null;
   redrawAllSearchHits(paneKey);
@@ -1408,7 +1487,7 @@ function closeFind(paneKey) {
 async function runFind(paneKey) {
   const els = paneEls[paneKey];
   const tab = getActiveTab(paneKey);
-  const token = ++findTokens[paneKey];
+  const token = findTokens[paneKey] = (findTokens[paneKey] || 0) + 1;
   const raw = els.find.input.value;
   const query = normalizeForSearch(raw.trim()).text;
 
@@ -1563,7 +1642,7 @@ function updateCurrentPage(paneKey) {
 }
 
 function updatePagePill(paneKey) {
-  const pill = paneEls[paneKey].pill;
+  const pill = paneEls[paneKey]?.pill;
   if (!pill) return;
   const tab = getActiveTab(paneKey);
   pill.el.classList.toggle('hidden', !tab);
@@ -1759,7 +1838,12 @@ document.getElementById('sidebar-views').addEventListener('click', (e) => {
 // Zoom
 // ---------------------------------------------------------------------------
 
-const wheelZoom = { timer: null, paneKey: null, scale: null, point: null };
+const wheelZoom = { timer: null, raf: 0, paneKey: null, scale: null, point: null };
+
+// Like clampScale, but without rounding (rounding makes small wheel steps stick)
+function clampScaleSmooth(s) {
+  return Math.max(MIN_SCALE, Math.min(MAX_SCALE, s));
+}
 
 function captureAnchor(paneKey, point) {
   const session = renderSessions[paneKey];
@@ -1800,10 +1884,13 @@ async function setZoom(paneKey, scale, point = null, fitMode = null, force = fal
   tab.fitMode = fitMode;
   const newScale = clampScale(scale);
   if (newScale === tab.scale && !force) { updateZoomLabel(); return; }
-  const anchor = captureAnchor(paneKey, point);
   tab.scale = newScale;
   updateZoomLabel();
-  await renderActiveTabPdf(paneKey, { anchor });
+  if (resizePagesLive(paneKey, newScale, point)) {
+    redrawPagesAtNewScale(paneKey);
+  } else {
+    await renderActiveTabPdf(paneKey, { anchor: captureAnchor(paneKey, point) });
+  }
 }
 
 function zoomBy(factor) {
@@ -1838,113 +1925,31 @@ window.addEventListener('wheel', (e) => {
     wheelZoom.paneKey = paneKey;
     wheelZoom.scale = tab.scale;
   }
-  const delta = Math.max(-300, Math.min(300, e.deltaY));
-  wheelZoom.scale = clampScale(wheelZoom.scale * Math.exp(-delta * 0.0015));
+  // Mouse wheels send big steps, touchpads many small ones: both feel even.
+  const delta = Math.max(-120, Math.min(120, e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY));
+  wheelZoom.scale = clampScaleSmooth(wheelZoom.scale * Math.exp(-delta * 0.0022));
   wheelZoom.point = { clientX: e.clientX, clientY: e.clientY };
   updateZoomLabel();
+  // Resize at most once per frame
+  if (!wheelZoom.raf) {
+    wheelZoom.raf = requestAnimationFrame(() => {
+      wheelZoom.raf = 0;
+      if (wheelZoom.scale !== null) resizePagesLive(paneKey, wheelZoom.scale, wheelZoom.point);
+    });
+  }
   clearTimeout(wheelZoom.timer);
   wheelZoom.timer = setTimeout(() => {
-    const { scale, point } = wheelZoom;
+    const t = getActiveTab(paneKey);
+    const scale = wheelZoom.scale;
     wheelZoom.scale = null;
-    setZoom(paneKey, scale, point);
-  }, 120);
+    if (!t || scale === null) return;
+    t.fitMode = null;
+    t.scale = clampScale(scale);
+    updateZoomLabel();
+    if (resizePagesLive(paneKey, t.scale, wheelZoom.point)) redrawPagesAtNewScale(paneKey);
+    else renderActiveTabPdf(paneKey);
+  }, 220);
 }, { passive: false });
-
-// ---------------------------------------------------------------------------
-// Split screen & move tab
-// ---------------------------------------------------------------------------
-
-// Right pane slides in/out by animating its flex-grow (left pane gives up space smoothly).
-let splitAnimTimer = null;
-function animateSplit(open) {
-  const right = paneEls.right.container;
-  const left = paneEls.left.container;
-  clearTimeout(splitAnimTimer);
-  left.style.flex = '1 1 0';
-  if (!animationsEnabled()) {
-    right.classList.toggle('hidden', !open);
-    right.style.flex = '1 1 0';
-    return;
-  }
-  right.classList.add('pane-anim');
-  if (open) {
-    right.classList.remove('hidden');
-    right.style.flex = '0 1 0';
-    void right.offsetWidth;
-    right.style.flex = '1 1 0';
-  } else {
-    right.style.flex = '0 1 0';
-  }
-  splitAnimTimer = setTimeout(() => {
-    right.classList.remove('pane-anim');
-    if (!open) {
-      right.classList.add('hidden');
-      right.style.flex = '1 1 0';
-    }
-  }, 320);
-}
-
-function toggleSplitScreen(forceState = null) {
-  const wanted = forceState !== null ? forceState : !state.splitMode;
-  if (wanted === state.splitMode) return;
-  state.splitMode = wanted;
-  document.getElementById('btn-split').classList.toggle('active', state.splitMode);
-  animateSplit(state.splitMode);
-  paneResizer.classList.toggle('hidden', !state.splitMode);
-
-  if (state.splitMode) {
-    setActivePane('right');
-    updatePagePill('right');
-  } else {
-    // Move right-pane tabs back to left pane
-    if (state.panes.right.tabs.length > 0) {
-      saveScrollPos('right');
-      state.panes.left.tabs.push(...state.panes.right.tabs);
-      if (!state.panes.left.activeTabId) {
-        state.panes.left.activeTabId = state.panes.right.activeTabId;
-      }
-      state.panes.right.tabs = [];
-      state.panes.right.activeTabId = null;
-      renderPaneTabs('left');
-      renderPaneTabs('right');
-      renderActiveTabPdf('left');
-      renderActiveTabPdf('right');
-    }
-    closeFind('right');
-    setActivePane('left');
-  }
-}
-
-async function moveCurrentTabAcross() {
-  const sourceKey = state.activePane;
-  const tab = getActiveTab(sourceKey);
-  if (!tab) return;
-
-  if (!state.splitMode) toggleSplitScreen(true);
-
-  const targetKey = otherPane(sourceKey);
-  saveScrollPos(sourceKey);
-  saveScrollPos(targetKey);
-
-  const sourcePane = state.panes[sourceKey];
-  const targetPane = state.panes[targetKey];
-
-  const idx = sourcePane.tabs.findIndex(t => t.id === tab.id);
-  sourcePane.tabs.splice(idx, 1);
-  sourcePane.activeTabId = sourcePane.tabs[Math.min(idx, sourcePane.tabs.length - 1)]?.id || null;
-
-  targetPane.tabs.push(tab);
-  targetPane.activeTabId = tab.id;
-
-  setActivePane(targetKey);
-  renderPaneTabs('left');
-  renderPaneTabs('right');
-  await renderActiveTabPdf(sourceKey);
-  await renderActiveTabPdf(targetKey);
-  afterActiveTabChange(sourceKey);
-  afterActiveTabChange(targetKey);
-  showToast(`Moved "${tab.title}" to ${targetKey} pane`);
-}
 
 // ---------------------------------------------------------------------------
 // Website shortcuts
@@ -2055,13 +2060,6 @@ setupResizer(sidebarResizer, (e) => {
   syncIndicator(document.getElementById('sidebar-views'), true);
 });
 
-setupResizer(paneResizer, (e) => {
-  const containerRect = document.querySelector('.panes-container').getBoundingClientRect();
-  const leftWidth = Math.max(240, Math.min(containerRect.width - 240, e.clientX - containerRect.left));
-  const pct = (leftWidth / containerRect.width) * 100;
-  paneEls.left.container.style.flex = `0 0 ${pct}%`;
-  paneEls.right.container.style.flex = `1 1 auto`;
-});
 
 // ---------------------------------------------------------------------------
 // UI event listeners
@@ -2096,7 +2094,6 @@ searchInput.addEventListener('input', (e) => {
   renderTree();
 });
 
-document.getElementById('btn-split').addEventListener('click', () => toggleSplitScreen());
 document.getElementById('btn-move-pane').addEventListener('click', () => moveCurrentTabAcross());
 
 document.getElementById('tool-select-group').addEventListener('click', (e) => {
@@ -2129,18 +2126,6 @@ document.getElementById('btn-night').addEventListener('click', () => applyNightP
 document.getElementById('btn-theme').addEventListener('click', () => {
   applyTheme(state.theme === 'dark' ? 'light' : 'dark');
 });
-
-paneEls.left.container.addEventListener('mousedown', () => setActivePane('left'));
-paneEls.right.container.addEventListener('mousedown', () => setActivePane('right'));
-
-for (const paneKey of ['left', 'right']) {
-  // Mouse wheel scrolls the tab bars sideways when there are many tabs
-  paneEls[paneKey].tabsBar.addEventListener('wheel', (e) => {
-    if (e.ctrlKey || e.deltaY === 0) return;
-    e.preventDefault();
-    e.currentTarget.scrollLeft += e.deltaY;
-  }, { passive: false });
-}
 
 // Keyboard shortcuts
 window.addEventListener('keydown', (e) => {
@@ -2229,7 +2214,7 @@ window.addEventListener('keydown', (e) => {
 // Closing the app: never lose unsaved highlights silently
 // ---------------------------------------------------------------------------
 window.cnedAPI.onCloseRequested(async () => {
-  const unsaved = ['left', 'right'].flatMap(k => state.panes[k].tabs.filter(t => t.highlights.length > 0));
+  const unsaved = paneKeys().flatMap(k => state.panes[k].tabs.filter(t => t.highlights.length > 0));
   if (unsaved.length === 0) {
     window.cnedAPI.confirmClose();
     return;
@@ -2265,8 +2250,7 @@ window.cnedAPI.onCloseRequested(async () => {
 
 // Runs after every script (ui.js, renderer.js, dnd.js, search.js, settings.js) has loaded.
 window.addEventListener('DOMContentLoaded', async function init() {
-  buildPaneOverlays('left');
-  buildPaneOverlays('right');
+  initLayout(); // layout.js: the first pane
 
   const initial = await window.cnedAPI.getInitialState();
   initSettings(initial.settings);           // settings.js: accent, colours, toolbar, labels…
